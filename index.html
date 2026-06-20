@@ -34,6 +34,7 @@
       <input type="password" id="login-pass" placeholder="Contraseña" />
       <button class="btn-primary" onclick="doLogin()">Entrar</button>
       <p class="auth-msg" id="login-msg"></p>
+      <p class="forgot-pass-link"><a onclick="doForgotPassword(); return false;">¿Olvidaste tu contraseña?</a></p>
     </div>
     <div id="register-form" class="auth-form">
       <input type="email" id="reg-email" placeholder="Correo electrónico" />
@@ -83,6 +84,7 @@
       <span id="user-display" class="user-chip"></span>
       <button class="btn-report" id="report-toggle-btn" onclick="openReportModal()">+ Reportar</button>
       <button class="btn-icon" onclick="shareApp()" title="Compartir Radar Ruta">📤</button>
+      <button class="btn-icon btn-chat" id="chat-toggle-btn" onclick="openChatPanel()" title="Chat con soporte">💬<span id="chat-badge" class="chat-badge hidden"></span></button>
       <button class="btn-icon" onclick="openHelpModal()" title="Ayuda / Cómo usar la app">❓</button>
       <button class="btn-icon btn-mute" id="mute-btn" onclick="toggleAlert()" title="Silenciar alertas">🔔</button>
       <button class="btn-icon" onclick="doLogout()" title="Salir">⏏</button>
@@ -177,6 +179,35 @@
     <div id="detail-content"></div>
   </div>
 
+  <!-- CHAT CON SOPORTE -->
+  <div id="chat-panel" class="chat-panel hidden">
+    <div class="chat-panel-header">
+      <div class="chat-panel-title">💬 Soporte Radar Ruta</div>
+      <button class="panel-close" onclick="closeChatPanel()">✕</button>
+    </div>
+    <div id="chat-messages" class="chat-messages">
+      <div class="chat-empty">Escribinos lo que necesites. El equipo de Radar Ruta te responde a la brevedad.</div>
+    </div>
+    <div class="chat-input-row">
+      <input type="text" id="chat-input" placeholder="Escribí tu mensaje..." autocomplete="off"
+        onkeydown="if(event.key==='Enter') sendChatMessage()" />
+      <button class="chat-send-btn" onclick="sendChatMessage()">➤</button>
+    </div>
+  </div>
+
+  <!-- MENSAJE DEL OPERADOR (broadcast a todos los usuarios) -->
+  <div id="broadcast-modal" class="modal hidden">
+    <div class="modal-box broadcast-box">
+      <div class="broadcast-icon">📢</div>
+      <h3>Mensaje del operador</h3>
+      <p id="broadcast-text" class="broadcast-text"></p>
+      <div class="modal-actions">
+        <button class="btn-ghost" onclick="closeBroadcastModal()">Cerrar</button>
+        <button class="btn-primary" onclick="broadcastToChat()">💬 Responder al operador</button>
+      </div>
+    </div>
+  </div>
+
   <!-- CROSSHAIR -->
   <div id="map-crosshair" class="map-crosshair hidden">
     <div class="crosshair-ring"></div>
@@ -194,6 +225,12 @@
   <div id="help-modal" class="modal hidden">
     <div class="modal-box help-box">
       <h3>📖 Cómo usar Radar Ruta</h3>
+
+      <div class="help-section">
+        <h4>🤝 Sos parte de la comunidad</h4>
+        <p>Radar Ruta existe para <strong>informar y reportar en tiempo real</strong> todo lo que pasa en el tránsito de Rosario y alrededores: controles, accidentes, cortes, inundaciones y más.</p>
+        <p>No sos solo un usuario que recibe alertas: sos un <strong>usuario activo</strong> del grupo. Cada reporte que cargás ayuda a que el resto circule más seguro y con mejor información. Cuantos más vecinos reporten, más útil es la app para todos — <strong>reportá siempre que veas algo</strong>, así como te beneficiás de los reportes de los demás.</p>
+      </div>
 
       <div class="help-section">
         <h4>🔍 Buscar una calle o dirección</h4>
@@ -234,7 +271,17 @@
 
       <div class="help-section">
         <h4>📤 Invitá a otros</h4>
-        <p>Tocá <strong>📤</strong> para compartir Radar Ruta por WhatsApp.</p>
+        <p>Tocá <strong>📤</strong> para compartir Radar Ruta por WhatsApp. Cuanta más gente reporte, mejor funciona la comunidad.</p>
+      </div>
+
+      <div class="help-section">
+        <h4>💬 Chat con soporte</h4>
+        <p>Tocá el ícono <strong>💬</strong> en el encabezado para escribirle directamente al equipo de Radar Ruta ante cualquier duda, problema o sugerencia.</p>
+      </div>
+
+      <div class="help-section">
+        <h4>📢 Mensajes del operador</h4>
+        <p>A veces el equipo de Radar Ruta envía un aviso importante para todos (cortes masivos, mantenimiento, novedades). Va a aparecer como un cuadro en el centro de la pantalla — podés cerrarlo o responder directamente desde ahí.</p>
       </div>
 
       <div class="modal-actions">

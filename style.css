@@ -766,3 +766,121 @@ textarea {
   font-size: 14px;
 }
 .pwa-banner .pwa-close:hover { color: #fff; background: transparent; }
+
+/* ===================== CHAT SOPORTE (usuario) ===================== */
+.btn-chat { position: relative; }
+.chat-badge {
+  position: absolute; top: 2px; right: 2px;
+  width: 9px; height: 9px;
+  background: var(--accent);
+  border-radius: 50%;
+  border: 2px solid var(--surface);
+}
+.chat-badge.hidden { display: none; }
+
+.chat-panel {
+  position: fixed; top: 52px; right: 0;
+  width: 340px;
+  height: calc(100vh - 52px);
+  height: calc(100dvh - 52px);
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  z-index: 250;
+  display: flex; flex-direction: column;
+  transform: translateX(100%);
+  transition: transform .3s;
+}
+.chat-panel.open { transform: translateX(0); }
+
+.chat-panel-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.chat-panel-title {
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: 18px; letter-spacing: 1px;
+}
+.chat-panel-header .panel-close { position: static; font-size: 20px; }
+
+.chat-messages {
+  flex: 1; overflow-y: auto;
+  padding: 16px; display: flex; flex-direction: column; gap: 10px;
+}
+.chat-empty { color: var(--text2); font-size: 13px; text-align: center; padding: 30px 14px; line-height: 1.5; }
+
+.chat-bubble {
+  max-width: 82%;
+  padding: 9px 12px;
+  border-radius: 14px;
+  font-size: 13px; line-height: 1.45;
+}
+.chat-bubble.theirs {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  align-self: flex-start;
+  border-bottom-left-radius: 4px;
+}
+.chat-bubble.mine {
+  background: var(--accent);
+  color: #fff;
+  align-self: flex-end;
+  border-bottom-right-radius: 4px;
+}
+.chat-bubble-label { font-size: 11px; font-weight: 700; color: var(--gold); margin-bottom: 2px; }
+.chat-bubble.mine .chat-bubble-label { color: rgba(255,255,255,0.85); }
+.chat-bubble-text { word-break: break-word; white-space: pre-wrap; }
+.chat-bubble-time { font-size: 10px; opacity: .6; margin-top: 3px; text-align: right; }
+
+.chat-input-row {
+  display: flex; gap: 8px;
+  padding: 12px 14px;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.chat-input-row input { flex: 1; margin: 0; }
+.chat-send-btn {
+  background: var(--accent);
+  color: #fff; border: none; cursor: pointer;
+  width: 42px; height: 42px;
+  border-radius: 50%;
+  font-size: 16px;
+  flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  transition: background .2s;
+}
+.chat-send-btn:hover { background: #e02828; }
+
+@media (max-width: 480px) {
+  .chat-panel { width: 100%; }
+}
+
+/* ===================== MENSAJE DEL OPERADOR (broadcast) ===================== */
+.broadcast-box { text-align: center; border-color: var(--gold); box-shadow: 0 0 60px rgba(245,197,24,0.25); }
+.broadcast-icon { font-size: 44px; margin-bottom: 8px; animation: broadcast-pulse 1.8s ease-in-out infinite; }
+@keyframes broadcast-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.12); }
+}
+.broadcast-box h3 { margin-bottom: 14px; }
+.broadcast-text {
+  color: var(--text); font-size: 15px; line-height: 1.6;
+  white-space: pre-wrap; text-align: left;
+  background: var(--surface2);
+  border-radius: var(--radius-sm);
+  padding: 14px;
+  margin-bottom: 4px;
+  max-height: 240px; overflow-y: auto;
+}
+
+/* ===================== LINK OLVIDÉ MI CONTRASEÑA ===================== */
+.forgot-pass-link {
+  text-align: center; margin-top: 2px;
+}
+.forgot-pass-link a {
+  color: var(--text2); font-size: 12px; text-decoration: underline;
+  cursor: pointer;
+}
+.forgot-pass-link a:hover { color: var(--text); }

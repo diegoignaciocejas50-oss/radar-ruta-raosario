@@ -1,7 +1,7 @@
 // ===================== RADAR RUTA — SERVICE WORKER =====================
-// v1.0 — PWA + Notificaciones push en segundo plano
+// v1.1 — Chat soporte, mensaje del operador y recuperación de contraseña
 
-const CACHE_NAME = "radar-ruta-v1.0";
+const CACHE_NAME = "radar-ruta-v1.1";
 const CACHE_ASSETS = [
   "/",
   "/index.html",

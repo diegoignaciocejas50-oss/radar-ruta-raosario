@@ -2,11 +2,11 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import {
   getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword,
-  onAuthStateChanged, signOut
+  onAuthStateChanged, signOut, sendPasswordResetEmail
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import {
   getFirestore, collection, addDoc, onSnapshot, doc,
-  updateDoc, deleteDoc, getDoc, setDoc, query, where, serverTimestamp
+  updateDoc, deleteDoc, getDoc, setDoc, query, where, orderBy, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -34,6 +34,17 @@ let selectedIncidentIcon = null;
 let reportsUnsubscribe = null;
 let settingsCache = {};
 let detailPanelReportId = null;
+
+// ---- CHAT ----
+let chatMetaUnsub = null;
+let chatMessagesUnsub = null;
+let chatMetaLoaded = false;
+let chatPanelOpen = false;
+
+// ---- MENSAJE DEL OPERADOR (broadcast) ----
+let broadcastUnsub = null;
+let broadcastLoaded = false;
+let currentBroadcastId = null;
 
 // ---- INIT MAP — coordenadas Rosario ----
 function initMap(lat = -32.9468, lng = -60.6393) {
@@ -263,6 +274,8 @@ function showApp() {
   requestNotificationPermission();
   initQuickReportFab();
   maybeShowOnboarding();
+  if (!chatMetaUnsub) listenChatMeta();
+  if (!broadcastUnsub) listenBroadcast();
 }
 
 function showAuthOverlay() {
@@ -330,9 +343,27 @@ window.doRegister = async () => {
   catch(e) { msg.textContent = friendlyError(e.code); }
 };
 
+window.doForgotPassword = async () => {
+  const email = document.getElementById("login-email").value.trim();
+  const msg = document.getElementById("login-msg");
+  if (!email) { msg.textContent = "Escribí tu email arriba y volvé a tocar el enlace"; return; }
+  try {
+    msg.textContent = "Enviando enlace...";
+    await sendPasswordResetEmail(auth, email);
+    msg.textContent = "✅ Te enviamos un email para restablecer tu contraseña";
+  } catch(e) { msg.textContent = friendlyError(e.code); }
+};
+
 window.doLogout = async () => {
   if (reportsUnsubscribe) reportsUnsubscribe();
   clearAllMarkers();
+  if (chatMetaUnsub) { chatMetaUnsub(); chatMetaUnsub = null; }
+  if (chatMessagesUnsub) { chatMessagesUnsub(); chatMessagesUnsub = null; }
+  if (broadcastUnsub) { broadcastUnsub(); broadcastUnsub = null; }
+  chatMetaLoaded = false;
+  chatPanelOpen = false;
+  broadcastLoaded = false;
+  currentBroadcastId = null;
   await signOut(auth);
 };
 
@@ -537,6 +568,168 @@ function maybeShowOnboarding() {
   try { if (!localStorage.getItem(ONBOARDING_KEY)) openHelpModal(); } catch(e) {}
 }
 
+// ---- SONIDO SUAVE DE MENSAJE ----
+function playChatSound() {
+  try {
+    const ctx = getAudioCtx();
+    const notes = [660, 880];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      const start = ctx.currentTime + i * 0.12;
+      gain.gain.setValueAtTime(0, start);
+      gain.gain.linearRampToValueAtTime(0.35, start + 0.03);
+      gain.gain.linearRampToValueAtTime(0, start + 0.18);
+      osc.start(start);
+      osc.stop(start + 0.2);
+    });
+  } catch(e) {}
+}
+
+// ---- CHAT CON SOPORTE (1 a 1 con los administradores) ----
+function listenChatMeta() {
+  if (!currentUser) return;
+  const ref = doc(db, "chats", currentUser.uid);
+  chatMetaUnsub = onSnapshot(ref, (snap) => {
+    if (!snap.exists()) { chatMetaLoaded = true; return; }
+    const data = snap.data();
+    updateChatBadge(data.unreadByUser === true);
+    if (chatMetaLoaded && data.lastSender === "admin" && data.unreadByUser === true && !chatPanelOpen) {
+      notifyNewChatMessage(data.lastMessage);
+    }
+    chatMetaLoaded = true;
+  });
+}
+
+function notifyNewChatMessage(lastMessage) {
+  playChatSound();
+  if (navigator.vibrate) navigator.vibrate([30, 50, 30]);
+  if (document.visibilityState === "visible") {
+    showAlertBanner({ icono: "💬", Tipo: "Nuevo mensaje de Soporte" }, null);
+  } else if (swRegistration?.active && Notification.permission === "granted") {
+    try {
+      swRegistration.showNotification("💬 Radar Ruta — Soporte", {
+        body: lastMessage || "Tenés un mensaje nuevo",
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+        tag: "radar-chat",
+        vibrate: [200, 100, 200]
+      });
+    } catch(e) {}
+  }
+}
+
+function updateChatBadge(show) {
+  const dot = document.getElementById("chat-badge");
+  if (dot) dot.classList.toggle("hidden", !show);
+}
+
+function listenChatMessages() {
+  if (!currentUser) return;
+  const q = query(collection(db, "chats", currentUser.uid, "mensajes"), orderBy("timestamp", "asc"));
+  chatMessagesUnsub = onSnapshot(q, (snap) => {
+    const container = document.getElementById("chat-messages");
+    if (!container) return;
+    if (snap.empty) {
+      container.innerHTML = `<div class="chat-empty">Escribinos lo que necesites. El equipo de Radar Ruta te responde a la brevedad.</div>`;
+      return;
+    }
+    container.innerHTML = snap.docs.map(d => {
+      const m = d.data();
+      const mine = m.sender === "user";
+      const ts = m.timestamp?.toDate ? m.timestamp.toDate().toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" }) : "";
+      return `<div class="chat-bubble ${mine ? "mine" : "theirs"}">
+        ${!mine ? `<div class="chat-bubble-label">${escHtml(m.senderLabel || "Soporte")}</div>` : ""}
+        <div class="chat-bubble-text">${escHtml(m.text)}</div>
+        <div class="chat-bubble-time">${ts}</div>
+      </div>`;
+    }).join("");
+    container.scrollTop = container.scrollHeight;
+  });
+}
+
+window.openChatPanel = () => {
+  chatPanelOpen = true;
+  document.getElementById("chat-panel").classList.remove("hidden");
+  document.getElementById("chat-panel").classList.add("open");
+  updateChatBadge(false);
+  if (currentUser) {
+    setDoc(doc(db, "chats", currentUser.uid), { unreadByUser: false }, { merge: true }).catch(()=>{});
+    if (!chatMessagesUnsub) listenChatMessages();
+  }
+};
+
+window.closeChatPanel = () => {
+  chatPanelOpen = false;
+  const panel = document.getElementById("chat-panel");
+  panel.classList.remove("open");
+  setTimeout(() => panel.classList.add("hidden"), 300);
+};
+
+window.sendChatMessage = async () => {
+  const input = document.getElementById("chat-input");
+  const text = input.value.trim();
+  if (!text || !currentUser) return;
+  input.value = "";
+  const name = userProfile?.nombre || currentUser.email.split("@")[0];
+  try {
+    await addDoc(collection(db, "chats", currentUser.uid, "mensajes"), {
+      text, sender: "user", senderLabel: name, timestamp: serverTimestamp()
+    });
+    await setDoc(doc(db, "chats", currentUser.uid), {
+      userEmail: currentUser.email,
+      userName: name,
+      lastMessage: text.substring(0, 80),
+      lastTimestamp: serverTimestamp(),
+      lastSender: "user",
+      unreadByAdmin: true,
+      unreadByUser: false
+    }, { merge: true });
+  } catch(e) { alert("Error al enviar mensaje: " + e.message); }
+};
+
+// ---- MENSAJE DEL OPERADOR (broadcast a todos los usuarios) ----
+function listenBroadcast() {
+  broadcastUnsub = onSnapshot(doc(db, "config", "broadcast"), (snap) => {
+    if (!snap.exists()) { broadcastLoaded = true; return; }
+    const data = snap.data();
+    if (!data.active || !data.text) {
+      const m = document.getElementById("broadcast-modal");
+      if (m) m.classList.add("hidden");
+      broadcastLoaded = true;
+      return;
+    }
+    const newId = data.broadcastId || "0";
+    const isNewSinceOpen = newId !== currentBroadcastId;
+    currentBroadcastId = newId;
+    let closedId = null;
+    try { closedId = localStorage.getItem("radarRuta_broadcastClosed"); } catch(e) {}
+    if (closedId === newId) { broadcastLoaded = true; return; }
+    if (broadcastLoaded && isNewSinceOpen) {
+      playChatSound();
+      if (navigator.vibrate) navigator.vibrate([30, 50, 30]);
+    }
+    document.getElementById("broadcast-text").textContent = data.text;
+    document.getElementById("broadcast-modal").classList.remove("hidden");
+    broadcastLoaded = true;
+  });
+}
+
+window.closeBroadcastModal = () => {
+  document.getElementById("broadcast-modal").classList.add("hidden");
+  if (currentBroadcastId) {
+    try { localStorage.setItem("radarRuta_broadcastClosed", currentBroadcastId); } catch(e) {}
+  }
+};
+
+window.broadcastToChat = () => {
+  closeBroadcastModal();
+  openChatPanel();
+};
+
 // ---- LISTEN REPORTS ----
 function listenReports() {
   if (reportsUnsubscribe) { reportsUnsubscribe(); reportsUnsubscribe = null; }
@@ -682,7 +875,9 @@ function friendlyError(code) {
     "auth/email-already-in-use": "El email ya está registrado",
     "auth/weak-password": "La contraseña debe tener al menos 6 caracteres",
     "auth/invalid-email": "Email inválido",
-    "auth/invalid-credential": "Email o contraseña incorrectos"
+    "auth/invalid-credential": "Email o contraseña incorrectos",
+    "auth/missing-email": "Escribí tu email primero",
+    "auth/too-many-requests": "Demasiados intentos. Probá de nuevo en unos minutos."
   };
   return map[code] || "Error: " + code;
 }
@@ -923,7 +1118,14 @@ function getPlaceIcon(types) {
   return m[t] || "📍";
 }
 
-function escHtml(str) { return (str || "").replace(/'/g, "&#39;").replace(/"/g, "&quot;"); }
+function escHtml(str) {
+  return (str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/'/g, "&#39;")
+    .replace(/"/g, "&quot;");
+}
 
 document.addEventListener("click", (e) => { if (!e.target.closest(".map-search-bar")) hideResults(); });
 

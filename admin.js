@@ -1,11 +1,11 @@
 // ===================== RADAR RUTA — ADMIN.JS =====================
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import {
-  getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged
+  getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import {
   getFirestore, collection, onSnapshot, doc, getDoc, setDoc,
-  deleteDoc, updateDoc, getDocs, addDoc, serverTimestamp
+  deleteDoc, updateDoc, getDocs, addDoc, serverTimestamp, query, orderBy
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -34,6 +34,15 @@ let currentRole = null; // "owner" | "partner"
 let reportsUnsub = null;
 let usersUnsub = null;
 let adminEmailsList = [];
+
+// ---- CHAT 1 A 1 ----
+let chatsUnsub = null;
+let chatThreadUnsub = null;
+let chatsData = {};
+let activeChatId = null;
+
+// ---- MENSAJE GENERAL (broadcast) ----
+let broadcastStatusUnsub = null;
 
 // ---- AUTH STATE ----
 onAuthStateChanged(auth, async (user) => {
@@ -98,9 +107,24 @@ window.adminLogin = async () => {
   catch(e) { msg.textContent = "Credenciales incorrectas"; }
 };
 
+window.adminForgotPassword = async () => {
+  const email = document.getElementById("adm-email").value.trim();
+  const msg = document.getElementById("adm-msg");
+  if (!email) { msg.textContent = "Escribí tu email arriba y volvé a tocar el enlace"; return; }
+  try {
+    msg.textContent = "Enviando enlace...";
+    await sendPasswordResetEmail(auth, email);
+    msg.textContent = "✅ Te enviamos un email para restablecer tu contraseña";
+  } catch(e) { msg.textContent = "No pudimos enviar el enlace: " + e.code; }
+};
+
 window.adminLogout = async () => {
   if (reportsUnsub) reportsUnsub();
   if (usersUnsub) usersUnsub();
+  if (chatsUnsub) { chatsUnsub(); chatsUnsub = null; }
+  if (chatThreadUnsub) { chatThreadUnsub(); chatThreadUnsub = null; }
+  if (broadcastStatusUnsub) { broadcastStatusUnsub(); broadcastStatusUnsub = null; }
+  activeChatId = null;
   await signOut(auth);
 };
 
@@ -111,6 +135,8 @@ function initAdmin() {
   loadUsers();
   if (currentRole === "owner") { loadSettings(); }
   loadFinanceSection();
+  loadChats();
+  loadBroadcastStatus();
   showSection("dashboard");
 }
 
@@ -421,4 +447,164 @@ window.removeAdminEmail = async (email) => {
   adminEmailsList = adminEmailsList.filter(e => e !== email);
   await setDoc(doc(db, "config", "admins"), { emails: adminEmailsList }, { merge: true });
   renderAdminEmails(adminEmailsList);
+};
+
+function escAdminHtml(str) {
+  return (str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/'/g, "&#39;")
+    .replace(/"/g, "&quot;");
+}
+
+// ===================== CHAT 1 A 1 (administradores <-> usuarios) =====================
+function loadChats() {
+  chatsUnsub = onSnapshot(collection(db, "chats"), snap => {
+    chatsData = {};
+    let unreadTotal = 0;
+    snap.forEach(d => {
+      const data = d.data();
+      chatsData[d.id] = data;
+      if (data.unreadByAdmin) unreadTotal++;
+    });
+    renderChatList();
+    updateAdminChatBadge(unreadTotal);
+  });
+}
+
+function renderChatList() {
+  const container = document.getElementById("chat-list");
+  if (!container) return;
+  const docs = Object.entries(chatsData).map(([id, d]) => ({ id, ...d }));
+  if (docs.length === 0) { container.innerHTML = "<p class='loading-txt'>No hay conversaciones todavía</p>"; return; }
+  docs.sort((a, b) => (b.lastTimestamp?.toMillis?.() || 0) - (a.lastTimestamp?.toMillis?.() || 0));
+  container.innerHTML = docs.map(c => {
+    const time = c.lastTimestamp?.toDate ? c.lastTimestamp.toDate().toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit" }) : "";
+    const preview = `${c.lastSender === "admin" ? "Vos: " : ""}${(c.lastMessage || "").substring(0, 40)}`;
+    return `<div class="chat-list-item ${c.id === activeChatId ? "active" : ""}" onclick="openChatThread('${c.id}')">
+      <div class="chat-list-item-info">
+        <div class="chat-list-item-name">${escAdminHtml(c.userName || c.userEmail || "—")}</div>
+        <div class="chat-list-item-preview">${escAdminHtml(preview)}</div>
+      </div>
+      <div class="chat-list-item-time">${time}</div>
+      <div class="chat-list-item-dot ${c.unreadByAdmin ? "" : "hidden"}"></div>
+    </div>`;
+  }).join("");
+}
+
+function updateAdminChatBadge(count) {
+  const badge = document.getElementById("admin-chat-badge");
+  if (!badge) return;
+  badge.textContent = count > 9 ? "9+" : String(count);
+  badge.classList.toggle("hidden", count === 0);
+}
+
+window.openChatThread = (chatId) => {
+  activeChatId = chatId;
+  document.getElementById("chat-admin-wrap").classList.add("thread-active");
+  const data = chatsData[chatId] || {};
+  const thread = document.getElementById("chat-thread");
+  thread.classList.remove("chat-thread-empty");
+  thread.innerHTML = `
+    <div class="chat-thread-header">
+      <button class="chat-thread-back" onclick="closeChatThread()">←</button>
+      <div>
+        <div class="chat-thread-title">${escAdminHtml(data.userName || data.userEmail || "Usuario")}</div>
+        <div class="chat-thread-sub">${escAdminHtml(data.userEmail || "")}</div>
+      </div>
+    </div>
+    <div id="chat-thread-messages" class="chat-thread-messages"></div>
+    <div class="chat-thread-input-row">
+      <input type="text" id="chat-thread-input" placeholder="Escribir respuesta..." autocomplete="off"
+        onkeydown="if(event.key==='Enter') sendAdminChatMessage()" />
+      <button class="chat-thread-send" onclick="sendAdminChatMessage()">Enviar</button>
+    </div>
+  `;
+  renderChatList();
+
+  if (chatsData[chatId]?.unreadByAdmin) {
+    updateDoc(doc(db, "chats", chatId), { unreadByAdmin: false }).catch(()=>{});
+  }
+
+  if (chatThreadUnsub) chatThreadUnsub();
+  const q = query(collection(db, "chats", chatId, "mensajes"), orderBy("timestamp", "asc"));
+  chatThreadUnsub = onSnapshot(q, snap => {
+    const container = document.getElementById("chat-thread-messages");
+    if (!container) return;
+    if (snap.empty) { container.innerHTML = "<p class='chat-empty'>Todavía no hay mensajes</p>"; return; }
+    container.innerHTML = snap.docs.map(d => {
+      const m = d.data();
+      const mine = m.sender === "admin";
+      const ts = m.timestamp?.toDate
+        ? m.timestamp.toDate().toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+        : "";
+      return `<div class="chat-bubble ${mine ? "mine" : "theirs"}">
+        ${!mine ? `<div class="chat-bubble-label">${escAdminHtml(data.userName || "Usuario")}</div>` : ""}
+        <div class="chat-bubble-text">${escAdminHtml(m.text)}</div>
+        <div class="chat-bubble-time">${ts}</div>
+      </div>`;
+    }).join("");
+    container.scrollTop = container.scrollHeight;
+  });
+};
+
+window.closeChatThread = () => {
+  document.getElementById("chat-admin-wrap").classList.remove("thread-active");
+};
+
+window.sendAdminChatMessage = async () => {
+  const input = document.getElementById("chat-thread-input");
+  if (!input || !activeChatId) return;
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  try {
+    await addDoc(collection(db, "chats", activeChatId, "mensajes"), {
+      text, sender: "admin", senderLabel: currentAdmin.email.split("@")[0], timestamp: serverTimestamp()
+    });
+    await updateDoc(doc(db, "chats", activeChatId), {
+      lastMessage: text.substring(0, 80),
+      lastTimestamp: serverTimestamp(),
+      lastSender: "admin",
+      unreadByUser: true,
+      unreadByAdmin: false
+    });
+  } catch(e) { alert("Error al enviar: " + e.message); }
+};
+
+// ===================== MENSAJE GENERAL (broadcast a todos los usuarios) =====================
+function loadBroadcastStatus() {
+  broadcastStatusUnsub = onSnapshot(doc(db, "config", "broadcast"), snap => {
+    const el = document.getElementById("broadcast-status");
+    if (!el) return;
+    if (snap.exists() && snap.data().active && snap.data().text) {
+      const d = snap.data();
+      el.innerHTML = `🟢 Mensaje activo (enviado por ${escAdminHtml(d.sentBy || "—")}):<br>"${escAdminHtml((d.text || "").substring(0, 120))}"`;
+    } else {
+      el.textContent = "⚪ No hay ningún mensaje activo en este momento";
+    }
+  });
+}
+
+window.sendBroadcast = async () => {
+  const input = document.getElementById("broadcast-input");
+  const text = input.value.trim();
+  if (!text) { alert("Escribí un mensaje antes de enviarlo"); return; }
+  try {
+    await setDoc(doc(db, "config", "broadcast"), {
+      text,
+      active: true,
+      broadcastId: String(Date.now()),
+      sentBy: currentAdmin.email,
+      timestamp: serverTimestamp()
+    });
+    input.value = "";
+    alert("✅ Mensaje enviado a todos los usuarios");
+  } catch(e) { alert("Error al enviar: " + e.message); }
+};
+
+window.clearBroadcast = async () => {
+  if (!confirm("¿Quitar el mensaje activo para todos los usuarios?")) return;
+  await setDoc(doc(db, "config", "broadcast"), { active: false }, { merge: true });
 };
