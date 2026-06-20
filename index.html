@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Radar Ruta – Tránsito en tiempo real</title>
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#0a0a0f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Radar Ruta" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚦</text></svg>" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.css" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<!-- AUTH OVERLAY -->
+<div id="auth-overlay" class="overlay active">
+  <div class="auth-box">
+    <div class="auth-logo">
+      <span class="logo-icon">🚦</span>
+      <h1>RADAR<span>RUTA</span></h1>
+      <p>Tránsito colaborativo en tiempo real</p>
+    </div>
+    <div class="auth-tabs">
+      <button class="tab-btn active" onclick="switchTab('login')">Iniciar sesión</button>
+      <button class="tab-btn" onclick="switchTab('register')">Registrarse</button>
+    </div>
+    <div id="login-form" class="auth-form active">
+      <input type="email" id="login-email" placeholder="Correo electrónico" />
+      <input type="password" id="login-pass" placeholder="Contraseña" />
+      <button class="btn-primary" onclick="doLogin()">Entrar</button>
+      <p class="auth-msg" id="login-msg"></p>
+    </div>
+    <div id="register-form" class="auth-form">
+      <input type="email" id="reg-email" placeholder="Correo electrónico" />
+      <input type="password" id="reg-pass" placeholder="Contraseña (8+ car., 1 mayúscula y 1 número)" />
+      <input type="text" id="reg-name" placeholder="Nombre de usuario" />
+      <button class="btn-primary" onclick="doRegister()">Crear cuenta — 7 días gratis</button>
+      <p class="auth-msg" id="reg-msg"></p>
+      <p class="trial-note">✅ 7 días de prueba gratuita incluidos</p>
+    </div>
+  </div>
+</div>
+
+<!-- SUBSCRIPTION OVERLAY -->
+<div id="sub-overlay" class="overlay">
+  <div class="sub-box">
+    <div class="sub-logo">🚦 RADAR RUTA</div>
+    <h2>Tu período de prueba terminó</h2>
+    <p>Seguí disfrutando del tránsito en tiempo real con Premium</p>
+    <div class="plan-card">
+      <div class="plan-badge">PREMIUM</div>
+      <div class="plan-price" id="premium-price-display">$4.999</div>
+      <div class="plan-period">por mes</div>
+      <ul class="plan-features">
+        <li>✅ Mapa en tiempo real ilimitado</li>
+        <li>✅ Reportes ilimitados</li>
+        <li>✅ Sin publicidad</li>
+        <li>✅ Historial de incidentes</li>
+        <li>✅ Alertas personalizadas</li>
+      </ul>
+      <button class="btn-primary" onclick="goToPay()">Suscribirme ahora</button>
+      <p class="pay-note">Pago seguro vía Mercado Pago</p>
+    </div>
+    <button class="btn-ghost" onclick="doLogout()">Cerrar sesión</button>
+  </div>
+</div>
+
+<!-- MAIN APP -->
+<div id="app" class="hidden">
+
+  <!-- HEADER -->
+  <header class="app-header">
+    <div class="header-left">
+      <span class="logo-sm">🚦 <strong>RADAR RUTA</strong></span>
+      <span id="sub-badge" class="badge-trial">TRIAL</span>
+    </div>
+    <div class="header-right">
+      <span id="user-display" class="user-chip"></span>
+      <button class="btn-report" id="report-toggle-btn" onclick="openReportModal()">+ Reportar</button>
+      <button class="btn-icon" onclick="shareApp()" title="Compartir Radar Ruta">📤</button>
+      <button class="btn-icon" onclick="openHelpModal()" title="Ayuda / Cómo usar la app">❓</button>
+      <button class="btn-icon btn-mute" id="mute-btn" onclick="toggleAlert()" title="Silenciar alertas">🔔</button>
+      <button class="btn-icon" onclick="doLogout()" title="Salir">⏏</button>
+    </div>
+  </header>
+
+  <!-- SEARCH BAR -->
+  <div class="map-search-bar">
+    <div class="search-wrap">
+      <span class="search-icon">🔍</span>
+      <input
+        type="text"
+        id="search-input"
+        placeholder="Buscá calle, barrio o lugar en Rosario..."
+        autocomplete="off"
+        oninput="onSearchInput(this.value)"
+        onkeydown="if(event.key==='Enter') doSearch()"
+      />
+      <button class="search-clear hidden" id="search-clear" onclick="clearSearch()">✕</button>
+    </div>
+    <div id="search-results" class="search-results hidden"></div>
+  </div>
+
+  <!-- MAP -->
+  <div id="map"></div>
+
+  <!-- STEP 1: POSICIONAR MAPA -->
+  <div id="map-position-bar" class="map-position-bar hidden">
+    <div class="pos-bar-inner">
+      <div class="pos-bar-text">
+        <span class="pos-bar-icon">📍</span>
+        <span>Mové el mapa al lugar del incidente</span>
+      </div>
+      <div class="pos-bar-actions">
+        <button class="btn-pos-cancel" onclick="cancelPositioning()">✕ Cancelar</button>
+        <button class="btn-pos-confirm" onclick="confirmPosition()">Confirmar lugar ✓</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- STEP 2: ELEGIR TIPO -->
+  <div id="report-modal" class="modal hidden">
+    <div class="modal-box">
+      <div class="modal-location-preview hidden" id="modal-location-preview"></div>
+      <h3>Nuevo reporte de tránsito</h3>
+      <p class="modal-sub">Seleccioná el tipo de incidente</p>
+      <div class="incident-grid">
+        <button class="inc-btn" onclick="selectIncident('🚧','Obra vial')">🚧<span>Obra vial</span></button>
+        <button class="inc-btn" onclick="selectIncident('🚗','Accidente')">🚗<span>Accidente</span></button>
+        <button class="inc-btn" onclick="selectIncident('🚔','Control policial')">🚔<span>Control policial</span></button>
+        <button class="inc-btn" onclick="selectIncident('🌊','Inundación')">🌊<span>Inundación</span></button>
+        <button class="inc-btn" onclick="selectIncident('🚦','Semáforo roto')">🚦<span>Semáforo roto</span></button>
+        <button class="inc-btn" onclick="selectIncident('🐌','Tráfico lento')">🐌<span>Tráfico lento</span></button>
+        <button class="inc-btn" onclick="selectIncident('⛽','Corte de calle')">⛽<span>Corte de calle</span></button>
+        <button class="inc-btn" onclick="selectIncident('⚠️','Peligro en ruta')">⚠️<span>Peligro en ruta</span></button>
+        <button class="inc-btn" onclick="selectIncident('🚌','Control municipal transporte')">🚌<span>Control municipal</span></button>
+        <button class="inc-btn" onclick="selectIncident('🦊','Control Zorros municipales')">🦊<span>Zorros municipales</span></button>
+      </div>
+      <div id="selected-incident" class="selected-display hidden">
+        <span id="sel-icon"></span> <span id="sel-label"></span>
+      </div>
+      <textarea id="report-desc" placeholder="Descripción opcional..." rows="2"></textarea>
+      <div class="modal-actions">
+        <button class="btn-ghost" onclick="closeReportModal()">Cancelar</button>
+        <button class="btn-primary" onclick="submitReport()">Enviar reporte</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- REPORTE RAPIDO: barra superior -->
+  <div id="quick-report-bar" class="quick-report-bar hidden">
+    <div class="quick-report-bar-inner">
+      <span id="quick-report-bar-text">📍 Tocá en el mapa el lugar del incidente</span>
+      <button onclick="cancelQuickReport()">✕ Cancelar</button>
+    </div>
+  </div>
+
+  <!-- REPORTE RAPIDO: hint -->
+  <div id="quick-report-hint" class="quick-report-hint hidden">Mantené presionado para reportar</div>
+
+  <!-- REPORTE RAPIDO: FAB -->
+  <div id="quick-report-fab" class="quick-report-fab">
+    <svg class="fab-progress-ring" viewBox="0 0 100 100">
+      <circle id="fab-progress-circle" cx="50" cy="50" r="44" stroke-dasharray="276.5" stroke-dashoffset="276.5"></circle>
+    </svg>
+    <span>🚨</span>
+  </div>
+
+  <!-- INCIDENT DETAIL PANEL -->
+  <div id="detail-panel" class="side-panel hidden">
+    <button class="panel-close" onclick="closeDetailPanel()">✕</button>
+    <div id="detail-content"></div>
+  </div>
+
+  <!-- CROSSHAIR -->
+  <div id="map-crosshair" class="map-crosshair hidden">
+    <div class="crosshair-ring"></div>
+    <div class="crosshair-dot"></div>
+    <div class="crosshair-label">Incidente aquí</div>
+  </div>
+
+  <!-- LEGEND -->
+  <div class="map-legend">
+    <div class="legend-title">📍 Incidentes activos</div>
+    <div id="incident-count" class="legend-count">0 reportes</div>
+  </div>
+
+  <!-- MANUAL / AYUDA -->
+  <div id="help-modal" class="modal hidden">
+    <div class="modal-box help-box">
+      <h3>📖 Cómo usar Radar Ruta</h3>
+
+      <div class="help-section">
+        <h4>🔍 Buscar una calle o dirección</h4>
+        <p>Tocá la barra de búsqueda arriba del mapa y escribí el nombre de la calle.</p>
+        <ul>
+          <li><strong>Calle + altura:</strong> ej. <em>"Córdoba 1200"</em></li>
+          <li><strong>Cruce de calles:</strong> ej. <em>"Córdoba y San Martín"</em></li>
+          <li>Si la calle no tiene numeración, se va a marcar todo su trazado en el mapa.</li>
+        </ul>
+      </div>
+
+      <div class="help-section">
+        <h4>🚨 Reportar un incidente (al toque)</h4>
+        <p>Ideal para cuando vas manejando, en moto o auto:</p>
+        <ol>
+          <li>Mantené presionado el botón rojo <strong>🚨</strong> durante <strong>3 segundos</strong>.</li>
+          <li>El mapa va a hacer zoom a tu zona actual.</li>
+          <li><strong>Tocá</strong> el lugar exacto en el mapa.</li>
+          <li>Elegí el <strong>tipo de incidente</strong> — se envía solo.</li>
+        </ol>
+        <p>También podés usar el botón <strong>"+ Reportar"</strong> arriba.</p>
+      </div>
+
+      <div class="help-section">
+        <h4>🔔 Alertas de proximidad</h4>
+        <p>Si hay un <strong>control policial, municipal, accidente o peligro</strong> a menos de 400 metros, la app te avisa con sonido y vibración.</p>
+      </div>
+
+      <div class="help-section">
+        <h4>📍 Iconos del mapa</h4>
+        <ul>
+          <li>🚧 Obra vial · 🚗 Accidente · 🚔 Control policial</li>
+          <li>🌊 Inundación · 🚦 Semáforo roto · 🐌 Tráfico lento</li>
+          <li>⛽ Corte de calle · ⚠️ Peligro en ruta</li>
+          <li>🚌 Control municipal · 🦊 Zorros municipales</li>
+        </ul>
+      </div>
+
+      <div class="help-section">
+        <h4>📤 Invitá a otros</h4>
+        <p>Tocá <strong>📤</strong> para compartir Radar Ruta por WhatsApp.</p>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn-primary" onclick="closeHelpModal()">Entendido</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Firebase SDKs -->
+<script type="module" src="js/app.js"></script>
+<script src="https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Turf.js/6.5.0/turf.min.js"></script>
+
+<!-- PWA Install Banner -->
+<div id="pwa-install-banner" class="pwa-banner hidden">
+  <span>📲 Instalá Radar Ruta como app</span>
+  <button onclick="installPWA()">Instalar</button>
+  <button class="pwa-close" onclick="document.getElementById('pwa-install-banner').classList.add('hidden')">✕</button>
+</div>
+
+<script>
+let deferredInstallPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  const banner = document.getElementById("pwa-install-banner");
+  if (banner) banner.classList.remove("hidden");
+});
+
+window.installPWA = async () => {
+  if (!deferredInstallPrompt) return;
+  deferredInstallPrompt.prompt();
+  const { outcome } = await deferredInstallPrompt.userChoice;
+  deferredInstallPrompt = null;
+  document.getElementById("pwa-install-banner").classList.add("hidden");
+};
+
+window.addEventListener("appinstalled", () => {
+  document.getElementById("pwa-install-banner").classList.add("hidden");
+});
+</script>
+
+</body>
+</html>
